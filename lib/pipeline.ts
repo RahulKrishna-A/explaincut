@@ -2,8 +2,7 @@ import fs from "node:fs/promises";
 import sharp from "sharp";
 import { jobDir, jobFile } from "./paths";
 import { getJob, updateJob, setJobError } from "./jobs";
-import { transcribeVideo } from "./meta/transcribe";
-import { generateDiagramPlan } from "./meta/spark";
+import { getProvider } from "./providers";
 import { validateAndResolveDiagramPlan } from "./diagramPlan/validate";
 import { renderCaptionLayer, renderDiagramLayer } from "./render/renderDiagramLayer";
 import { captionMetrics, reserveCaptionBand } from "./captions/buildCaptions";
@@ -25,7 +24,7 @@ import type { FreeSpace, RenderPlan } from "@/types/diagramPlan";
 async function generatePlanWithFallback(transcript: Transcript, space: FreeSpace) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const raw = await generateDiagramPlan(transcript, space);
+      const raw = await getProvider("diagramPlanner").generateDiagramPlan(transcript, space);
       const result = validateAndResolveDiagramPlan(raw, transcript);
       if (result.plan.scenes.length > 0) return { ...result, raw };
       throw new Error("plan resolved to zero scenes");
@@ -89,7 +88,7 @@ export async function runPipeline(jobId: string): Promise<void> {
       console.error(`Segmentation failed for job ${jobId} - using a default free-space guess:`, err);
       return null;
     });
-    const transcript = await transcribeVideo(inputPath);
+    const transcript = await getProvider("transcription").transcribeVideo(inputPath);
     await fs.writeFile(jobFile(jobId, "transcript.json"), JSON.stringify(transcript, null, 2));
 
     updateJob(jobId, { stage: "segmenting" });

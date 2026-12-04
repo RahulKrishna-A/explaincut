@@ -1,11 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { generateImage } from "@/lib/meta/image";
+import { getProvider } from "@/lib/providers";
 import { stickerCacheDir } from "@/lib/paths";
 import { stickerKey } from "@/lib/layout/stickerKey";
 import { cutOutSticker, type Cutout } from "./cutout";
-import { pickBestSticker } from "@/lib/meta/wonder";
 import { withRetry } from "@/lib/util/pool";
 import type { ResolvedDiagramPlan, StickerAssets } from "@/types/diagramPlan";
 import { DEFAULT_TONE, toneProfile, type Tone } from "@/lib/style/tone";
@@ -60,7 +59,8 @@ const ACCEPT_SCORE = 6;
 const JUDGE_TIMEOUT_MS = 60_000;
 
 async function generateCandidate(subject: string, tone: Tone): Promise<Cutout> {
-  return withRetry(() => withTimeout(generateImage(stickerPrompt(subject, tone)), TIMEOUT_MS).then(cutOutSticker), 2, 800);
+  const illustration = getProvider("illustration");
+  return withRetry(() => withTimeout(illustration.generateImage(stickerPrompt(subject, tone)), TIMEOUT_MS).then(cutOutSticker), 2, 800);
 }
 
 /** The cutout on a neutral grey (like the wall behind a speaker), as the judge sees it. */
@@ -75,7 +75,7 @@ async function judge(subject: string, tone: Tone, cands: Cutout[]): Promise<{ be
   if (cands.length === 1) return { best: cands[0], score: ACCEPT_SCORE };
   try {
     const views = await Promise.all(cands.map(judgeView));
-    const v = await withTimeout(pickBestSticker(subject, toneProfile(tone).stickerStyle, views), JUDGE_TIMEOUT_MS);
+    const v = await withTimeout(getProvider("review").pickBestSticker(subject, toneProfile(tone).stickerStyle, views), JUDGE_TIMEOUT_MS);
     console.log(`Sticker "${subject}" (${tone}): scores [${v.scores.join(", ")}] -> #${v.best + 1}${v.reason ? ` (${v.reason})` : ""}`);
     return { best: cands[v.best], score: v.scores[v.best] };
   } catch (err) {

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { extractFrames } from "@/lib/ffmpeg/extractFrames";
-import { segmentPerson } from "@/lib/meta/sam";
+import { getProvider } from "@/lib/providers";
 import type { MaskSample } from "@/lib/ffmpeg/maskToAlpha";
 import { mapPool, withRetry } from "@/lib/util/pool";
 
@@ -38,7 +38,7 @@ const SAM_CONCURRENCY = Math.max(1, Number(process.env.SAM_CONCURRENCY) || 6);
 /** SAM's mask for one frame (retrying transient failures), or the centred-ellipse guess if SAM finds nothing or keeps failing. */
 async function samMaskOrFallback(frame: Buffer, width: number, height: number, label: string): Promise<Buffer> {
   try {
-    return (await withRetry(() => segmentPerson(frame, width, height))) ?? (await centerEllipseMask(width, height));
+    return (await withRetry(() => getProvider("segmentation").segmentPerson(frame, width, height))) ?? (await centerEllipseMask(width, height));
   } catch (err) {
     console.error(`SAM 3.1 failed for ${label} after retries, using center-ellipse fallback:`, err);
     return centerEllipseMask(width, height);
