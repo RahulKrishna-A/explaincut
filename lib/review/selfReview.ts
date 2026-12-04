@@ -21,8 +21,7 @@ import { CHECK_KINDS } from "@/types/review";
 import type { MaskSample } from "@/lib/ffmpeg/maskToAlpha";
 import { getDurationSeconds, runFfmpeg } from "@/lib/ffmpeg/run";
 import { mapPool } from "@/lib/util/pool";
-import { reviewWithWonder, verifyWithWonder, type ReviewFrame, type WonderFinding } from "@/lib/meta/wonder";
-import { replanScenes } from "@/lib/meta/spark";
+import { getProvider, type ReviewFrame, type WonderFinding } from "@/lib/providers";
 import {
   describeOverlapNow,
   describeTimingNow,
@@ -193,7 +192,7 @@ export async function runSelfReview(deps: SelfReviewDeps): Promise<SelfReviewRes
   let wonder: WonderFinding[] = [];
   let wonderRan = false;
   try {
-    wonder = await reviewWithWonder(transcript, renderPlan, before);
+    wonder = await getProvider("review").reviewWithWonder(transcript, renderPlan, before);
     wonderRan = true;
   } catch (err) {
     console.error("Muse Wonder review failed - continuing with measured checks only:", err);
@@ -280,7 +279,7 @@ export async function runSelfReview(deps: SelfReviewDeps): Promise<SelfReviewRes
     let problems: MeasuredFinding[];
     let score: number;
     try {
-      candidate = mergeScenes(base, await replanScenes(transcript, deps.space, base, request), flagged);
+      candidate = mergeScenes(base, await getProvider("diagramPlanner").replanScenes(transcript, deps.space, base, request), flagged);
       const measured = draftProblems(candidate);
       problems = measured.problems;
       score = measured.score;
@@ -340,7 +339,7 @@ export async function runSelfReview(deps: SelfReviewDeps): Promise<SelfReviewRes
   if (fromWonder.length > 0) {
     try {
       log(`Muse Wonder is taking a second look at ${fromWonder.length} finding${fromWonder.length > 1 ? "s" : ""}`);
-      const verdicts = await verifyWithWonder(transcript, after.renderPlan, fromWonder, afterFrames);
+      const verdicts = await getProvider("review").verifyWithWonder(transcript, after.renderPlan, fromWonder, afterFrames);
       for (const f of fromWonder) {
         const v = verdicts.find((x) => x.id === f.id);
         f.status = v ? (v.fixed ? "fixed" : "remaining") : "unverified";

@@ -213,6 +213,84 @@ npx tsx scripts/rerender.ts <jobId> [--plan plan.json] [--regions] [--layer-only
   [--captions | --no-captions] [--caption-font sans|rounded|serif|mono|hand] [--caption-size small|medium|large]
 ```
 
+## Extensibility
+
+The 5 AI models above sit behind a provider registry (`lib/providers/`), not
+behind direct imports. Nothing outside `lib/meta/*.ts` (and `lib/providers/`
+itself) talks to the Meta Model API: every call site asks the registry for
+the capability it needs and gets back whichever implementation is active.
+
+```ts
+// lib/providers/types.ts - the contract for one capability
+export interface TranscriptionProvider {
+  readonly name: string;
+  transcribeVideo(videoPath: string): Promise<Transcript>;
+}
+```
+
+Each of the 5 capabilities - `transcription`, `segmentation`, `diagramPlanner`,
+`illustration`, `review` - has its own interface in `lib/providers/types.ts`.
+`lib/providers/meta.ts` registers the existing Muse Voice / SAM 3.1 / Muse
+Spark / Muse Image / Muse Wonder calls under the name `"meta"`; `lib/pipeline.ts`,
+`lib/segmentation/buildMaskSamples.ts`, `lib/stickers/prepare.ts` and
+`lib/review/selfReview.ts` only ever call `getProvider(kind)`.
+
+To add another backend for one capability - a different vendor, a model
+running locally, a stub for tests - write a module that implements its
+interface, register it under its own name, and select it with an env var:
+
+```ts
+// e.g. lib/providers/whisper.ts
+import { registerProvider } from "@/lib/providers";
+
+registerProvider("transcription", {
+  name: "whisper",
+  async transcribeVideo(videoPath) {
+    /* call your own backend, return a Transcript */
+  },
+});
+```
+
+```bash
+# .env.local
+TRANSCRIPTION_PROVIDER=whisper
+```
+
+| Capability | Env var | Built-in (`"meta"`) |
+| --- | --- | --- |
+| `transcription` | `TRANSCRIPTION_PROVIDER` | Muse Voice Transcribe |
+| `segmentation` | `SEGMENTATION_PROVIDER` | SAM 3.1 |
+| `diagramPlanner` | `DIAGRAM_PLANNER_PROVIDER` | Muse Spark |
+| `illustration` | `ILLUSTRATION_PROVIDER` | Muse Image |
+| `review` | `REVIEW_PROVIDER` | Muse Wonder |
+
+Leaving the env var unset keeps the `"meta"` implementation; naming a provider
+that was never registered throws immediately (with the list of what *is*
+registered) rather than silently falling back. `getProvider`/`registerProvider`/
+`listProviders` are exported from `@/lib/providers` for exactly this.
+
+The rest of the pipeline was already split along its real seams, and each one
+takes a new implementation the same way - swap the module, keep the shape:
+
+- **Layout strategies** (`lib/layout/buildRenderPlan.ts`) - each scene
+  `layout` (`flow`, `hub`, `stack`, `cycle`, `compare`, `tree`, `timeline`,
+  `chart`) is one function from node/edge data to positioned elements. A new
+  layout is a new case plus a function with the same shape; nothing else in
+  the render path needs to change.
+- **Diagram ops** (`types/diagramPlan.ts`, `remotion/sketch/elements.tsx`) -
+  the pen vocabulary (`draw`, `connect`, `flow`, `circle`, `note`, ...) is a
+  closed set today, but each op is its own case keyed by `type`; a new op is
+  a new case, not a change to existing ones.
+- **Compositing** (`lib/ffmpeg/composeMaskedSpeaker.ts`) - `composeDiagramBehindPerson`
+  (masked) and `composeDiagramOverlay` (plain) are two interchangeable
+  strategies already; `lib/pipeline.ts` picks between them with a plain
+  try/fall-back, so a third strategy only needs a new function of the same
+  shape.
+- **Render options** (`types/renderOptions.ts`) - per-job settings (captions,
+  self-review) are a plain object threaded through the pipeline and persisted
+  to `render-options.json`; a new per-job toggle is a new field with a default,
+  not a new pipeline branch.
+
 ## Testing without API keys
 
 ```bash
